@@ -63,13 +63,13 @@ func (s *Server) newDatabase() {
 		Params:    map[string]string{"charset": "utf8mb4"},
 	}
 	switch strings.ToLower(strings.TrimSpace(s.cfg.Database.SSLMode)) {
-	case "", "disable", "disabled", "false":
+	case "", "disable", "disabled", "false", "nossl", "no-ssl", "no_ssl":
 	case "require", "required", "true":
 		dbConfig.TLSConfig = "true"
 	case "preferred", "skip-verify":
 		dbConfig.TLSConfig = strings.ToLower(strings.TrimSpace(s.cfg.Database.SSLMode))
 	default:
-		log.Fatalf("unsupported DB_SSL_MODE %q (use disable, require, preferred, or skip-verify)", s.cfg.Database.SSLMode)
+		log.Fatalf("unsupported DB_SSL_MODE %q (use nossl/disable, require, preferred, or skip-verify)", s.cfg.Database.SSLMode)
 	}
 	if s.cfg.Database.CreateDatabase {
 		bootstrapConfig := dbConfig
