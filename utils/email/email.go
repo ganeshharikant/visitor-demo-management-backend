@@ -3,7 +3,6 @@ package email
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"fmt"
 	"html/template"
 	"io"
@@ -12,8 +11,6 @@ import (
 	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -24,14 +21,7 @@ import (
 	"visitor-demo-management-backend/config"
 )
 
-const maxSESMessageSize = 10 << 20
-
-type emailAttachment struct {
-	path     string
-	filename string
-}
-
-const brochureHTML = `<!doctype html>
+const registrationHTML = `<!doctype html>
 <html lang="en">
 <body style="margin:0;padding:24px;background:#f4f7fb;font-family:Arial,sans-serif;color:#172b4d">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;margin:0 auto;background:#fff;border:1px solid #e5eaf0;border-radius:12px">
@@ -42,28 +32,22 @@ const brochureHTML = `<!doctype html>
       <p style="font-size:15px;line-height:1.6">Dear {{.Name}},</p>
       <p style="font-size:15px;line-height:1.6">Thank you for visiting us and showing interest in PTHREE – Print Automation Simplified, a product by LamaCode Tech.</p>
       <p style="font-size:15px;line-height:1.6">PTHREE helps printing and packaging businesses manage their operations in one place, from enquiries and job cards to production, inventory, dispatch, and accounts. We would be pleased to understand your current workflow and show you how PTHREE could fit your business.</p>
-      <p style="font-size:15px;line-height:1.6">Please find our PTHREE brochure and product catalogue attached for your reference.</p>
       <p style="font-size:15px;line-height:1.6">If you would like a demonstration or have any questions, reply to this email or speak with our team at the registration desk. We look forward to connecting with you.</p>
-      <p style="font-size:13px;line-height:1.6;color:#66788a">Attachments: PTHREE Brochure; PTHREE Product Catalogue</p>
       <p style="font-size:15px;line-height:1.6">Best regards,<br><strong>PTHREE Team | LamaCode Tech</strong><br>9187925205 | <a href="mailto:info@lamacodetech.in" style="color:#087eae">info@lamacodetech.in</a><br><a href="https://pthree.press" style="color:#087eae">pthree.press</a></p>
     </td></tr>
   </table>
 </body>
 </html>`
 
-// SendBrochure sends the product brochure and catalogue using Amazon SES.
+// SendThankYou sends the visitor registration thank-you email using Amazon SES.
 // The AWS SDK default credential chain supports local profiles and AWS IAM roles.
-func SendBrochure(ctx context.Context, cfg *config.Config, to, name string) error {
+func SendThankYou(ctx context.Context, cfg *config.Config, to, name string) error {
 	if cfg == nil {
 		return fmt.Errorf("email configuration is unavailable")
 	}
 	if strings.TrimSpace(cfg.Email.Region) == "" || strings.TrimSpace(cfg.Email.FromEmail) == "" {
 		return fmt.Errorf("SES is not configured; set AWS_REGION")
 	}
-	if cfg.Email.Brochure == "" || cfg.Email.Catalogue == "" {
-		return fmt.Errorf("brochure and catalogue paths are not configured")
-	}
-
 	toAddress, err := mail.ParseAddress(to)
 	if err != nil {
 		return fmt.Errorf("invalid recipient email address")
@@ -77,22 +61,9 @@ func SendBrochure(ctx context.Context, cfg *config.Config, to, name string) erro
 		fromName = "PTHREE Team | LamaCode Tech"
 	}
 
-	attachments := []emailAttachment{
-		{path: cfg.Email.Brochure, filename: "PTHREE Brochure" + attachmentExtension(cfg.Email.Brochure)},
-		{path: cfg.Email.Catalogue, filename: "PTHREE Product Catalogue" + attachmentExtension(cfg.Email.Catalogue)},
-	}
-	for _, attachment := range attachments {
-		if _, err := os.Stat(attachment.path); err != nil {
-			return fmt.Errorf("attachment unavailable: %s", filepath.Base(attachment.path))
-		}
-	}
-
-	message, err := buildMessage(fromName, fromAddress.Address, toAddress.Address, name, attachments)
+	message, err := buildMessage(fromName, fromAddress.Address, toAddress.Address, name)
 	if err != nil {
 		return err
-	}
-	if len(message) > maxSESMessageSize {
-		return fmt.Errorf("email with attachments exceeds the SES 10 MB message limit")
 	}
 
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(cfg.Email.Region))
@@ -106,84 +77,38 @@ func SendBrochure(ctx context.Context, cfg *config.Config, to, name string) erro
 		RawMessage:   &types.RawMessage{Data: message},
 	})
 	if err != nil {
-		return fmt.Errorf("send brochure email through SES: %w", err)
+		return fmt.Errorf("send thank-you email through SES: %w", err)
 	}
 	return nil
 }
 
-func buildMessage(fromName, from, to, recipientName string, attachments []emailAttachment) ([]byte, error) {
+func buildMessage(fromName, from, to, recipientName string) ([]byte, error) {
 	var htmlBody bytes.Buffer
-	bodyTemplate, err := template.New("brochure").Parse(brochureHTML)
+	bodyTemplate, err := template.New("registration").Parse(registrationHTML)
 	if err != nil {
 		return nil, err
 	}
 	if err := bodyTemplate.Execute(&htmlBody, struct{ Name string }{Name: recipientName}); err != nil {
 		return nil, err
 	}
-	plainBody := fmt.Sprintf("Dear %s,\n\nThank you for visiting us and showing interest in PTHREE – Print Automation Simplified, a product by LamaCode Tech.\n\nPTHREE helps printing and packaging businesses manage their operations in one place, from enquiries and job cards to production, inventory, dispatch, and accounts. We would be pleased to understand your current workflow and show you how PTHREE could fit your business.\n\nPlease find our PTHREE brochure and product catalogue attached for your reference.\n\nIf you would like a demonstration or have any questions, reply to this email or speak with our team at the registration desk. We look forward to connecting with you.\n\nAttachments: PTHREE Brochure; PTHREE Product Catalogue\n\nBest regards,\nPTHREE Team | LamaCode Tech\n9187925205 | info@lamacodetech.in\npthree.press\n", recipientName)
+	plainBody := fmt.Sprintf("Dear %s,\n\nThank you for visiting us and showing interest in PTHREE – Print Automation Simplified, a product by LamaCode Tech.\n\nPTHREE helps printing and packaging businesses manage their operations in one place, from enquiries and job cards to production, inventory, dispatch, and accounts. We would be pleased to understand your current workflow and show you how PTHREE could fit your business.\n\nIf you would like a demonstration or have any questions, reply to this email or speak with our team at the registration desk. We look forward to connecting with you.\n\nBest regards,\nPTHREE Team | LamaCode Tech\n9187925205 | info@lamacodetech.in\npthree.press\n", recipientName)
 
 	var raw bytes.Buffer
 	fromHeader := (&mail.Address{Name: fromName, Address: from}).String()
 	toHeader := (&mail.Address{Address: to}).String()
-	mixed := multipart.NewWriter(&raw)
-	fmt.Fprintf(&raw, "From: %s\r\nTo: %s\r\nReply-To: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=%q\r\n\r\n",
-		fromHeader, toHeader, from, mime.QEncoding.Encode("UTF-8", "Thank you for your interest in PTHREE | Brochure and Product Catalogue"), time.Now().Format(time.RFC1123Z), mixed.Boundary())
-
-	var alternative bytes.Buffer
-	alt := multipart.NewWriter(&alternative)
-	if err := writeTextPart(alt, "text/plain; charset=utf-8", plainBody); err != nil {
+	alternative := multipart.NewWriter(&raw)
+	fmt.Fprintf(&raw, "From: %s\r\nTo: %s\r\nReply-To: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n",
+		fromHeader, toHeader, from, mime.QEncoding.Encode("UTF-8", "Thank you for your interest in PTHREE"), time.Now().Format(time.RFC1123Z), alternative.Boundary())
+	if err := writeTextPart(alternative, "text/plain; charset=utf-8", plainBody); err != nil {
 		return nil, err
 	}
-	if err := writeTextPart(alt, "text/html; charset=utf-8", htmlBody.String()); err != nil {
+	if err := writeTextPart(alternative, "text/html; charset=utf-8", htmlBody.String()); err != nil {
 		return nil, err
 	}
-	if err := alt.Close(); err != nil {
-		return nil, err
-	}
-	altHeader := make(textproto.MIMEHeader)
-	altHeader.Set("Content-Type", fmt.Sprintf("multipart/alternative; boundary=%q", alt.Boundary()))
-	altPart, err := mixed.CreatePart(altHeader)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := altPart.Write(alternative.Bytes()); err != nil {
-		return nil, err
-	}
-
-	for _, attachment := range attachments {
-		data, err := os.ReadFile(attachment.path)
-		if err != nil {
-			return nil, fmt.Errorf("read attachment %s: %w", filepath.Base(attachment.path), err)
-		}
-		filename := attachment.filename
-		contentType := mime.TypeByExtension(filepath.Ext(filename))
-		if contentType == "" {
-			contentType = "application/octet-stream"
-		}
-		header := make(textproto.MIMEHeader)
-		header.Set("Content-Type", mime.FormatMediaType(contentType, map[string]string{"name": filename}))
-		header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
-		header.Set("Content-Transfer-Encoding", "base64")
-		part, err := mixed.CreatePart(header)
-		if err != nil {
-			return nil, err
-		}
-		if err := writeBase64(part, data); err != nil {
-			return nil, err
-		}
-	}
-	if err := mixed.Close(); err != nil {
+	if err := alternative.Close(); err != nil {
 		return nil, err
 	}
 	return raw.Bytes(), nil
-}
-
-func attachmentExtension(path string) string {
-	extension := filepath.Ext(path)
-	if extension == "" {
-		return ".pdf"
-	}
-	return extension
 }
 
 func writeTextPart(writer *multipart.Writer, contentType, body string) error {
@@ -199,18 +124,4 @@ func writeTextPart(writer *multipart.Writer, contentType, body string) error {
 		return err
 	}
 	return quoted.Close()
-}
-
-func writeBase64(writer io.Writer, data []byte) error {
-	encoded := base64.StdEncoding.EncodeToString(data)
-	for start := 0; start < len(encoded); start += 76 {
-		end := start + 76
-		if end > len(encoded) {
-			end = len(encoded)
-		}
-		if _, err := io.WriteString(writer, encoded[start:end]+"\r\n"); err != nil {
-			return err
-		}
-	}
-	return nil
 }

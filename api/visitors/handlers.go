@@ -149,7 +149,7 @@ func CreateVisitor(cfg *config.Config, images *storage.Images) http.HandlerFunc 
 		}
 
 		status, sendErr := "failed", ""
-		if err := email.SendBrochure(r.Context(), cfg, emailAddr, name); err != nil {
+		if err := email.SendThankYou(r.Context(), cfg, emailAddr, name); err != nil {
 			sendErr = err.Error()
 		} else {
 			status = "sent"
@@ -198,7 +198,7 @@ func ResendEmail(cfg *config.Config) http.HandlerFunc {
 		}
 
 		status, msg := "sent", ""
-		if err := email.SendBrochure(r.Context(), cfg, emailAddr, name); err != nil {
+		if err := email.SendThankYou(r.Context(), cfg, emailAddr, name); err != nil {
 			status = "failed"
 			msg = err.Error()
 		}

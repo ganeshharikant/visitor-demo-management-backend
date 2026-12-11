@@ -42,8 +42,6 @@ func New() *Config {
 			Region:    aws.Region,
 			FromEmail: SenderAddress,
 			FromName:  env("SES_FROM_NAME", "PTHREE Team | LamaCode Tech"),
-			Brochure:  strings.TrimSpace(os.Getenv("BROCHURE_PATH")),
-			Catalogue: strings.TrimSpace(os.Getenv("CATALOGUE_PATH")),
 		},
 		Storage: NewStorage(aws),
 	}
