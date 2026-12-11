@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,7 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	_ "github.com/go-sql-driver/mysql"
+	mysqlDriver "github.com/go-sql-driver/mysql"
 	"visitor-demo-management-backend/api"
 	"visitor-demo-management-backend/config"
 	c "visitor-demo-management-backend/context"
@@ -38,41 +39,55 @@ func NewServer() *Server {
 }
 
 func (s *Server) newDatabase() {
+	if s.cfg.Database.Driver != "mysql" {
+		log.Fatalf("unsupported DB_DRIVER %q; this backend requires mysql", s.cfg.Database.Driver)
+	}
+	if s.cfg.Database.Name == "" || s.cfg.Database.User == "" || s.cfg.Database.Pass == "" {
+		log.Fatal("database configuration is incomplete: set DB_NAME, DB_USER, and DB_PASS in the process environment or .env file")
+	}
 	if err := os.MkdirAll(s.cfg.Api.UploadDir, 0755); err != nil {
 		log.Fatal(err)
 	}
 
-	dbName := strings.ReplaceAll(s.cfg.Database.Name, "`", "")
+	dbName := strings.TrimSpace(s.cfg.Database.Name)
 	if dbName == "" {
-		log.Fatal("MYSQL_DATABASE must not be empty")
+		log.Fatal("DB_NAME must not be empty")
+	}
+	dbConfig := mysqlDriver.Config{
+		User:      s.cfg.Database.User,
+		Passwd:    s.cfg.Database.Pass,
+		Net:       "tcp",
+		Addr:      net.JoinHostPort(s.cfg.Database.Host, s.cfg.Database.Port),
+		DBName:    dbName,
+		ParseTime: true,
+		Params:    map[string]string{"charset": "utf8mb4"},
+	}
+	switch strings.ToLower(strings.TrimSpace(s.cfg.Database.SSLMode)) {
+	case "", "disable", "disabled", "false":
+	case "require", "required", "true":
+		dbConfig.TLSConfig = "true"
+	case "preferred", "skip-verify":
+		dbConfig.TLSConfig = strings.ToLower(strings.TrimSpace(s.cfg.Database.SSLMode))
+	default:
+		log.Fatalf("unsupported DB_SSL_MODE %q (use disable, require, preferred, or skip-verify)", s.cfg.Database.SSLMode)
 	}
 	if s.cfg.Database.CreateDatabase {
-		rootDSN := fmt.Sprintf("%s:%s@tcp(%s:%s)/?parseTime=true&charset=utf8mb4",
-			s.cfg.Database.User,
-			s.cfg.Database.Pass,
-			s.cfg.Database.Host,
-			s.cfg.Database.Port,
-		)
-		bootstrapDB, err := sql.Open(s.cfg.Database.Driver, rootDSN)
+		bootstrapConfig := dbConfig
+		bootstrapConfig.DBName = ""
+		bootstrapDB, err := sql.Open(s.cfg.Database.Driver, bootstrapConfig.FormatDSN())
 		if err != nil {
 			log.Fatal(err)
 		}
 		database.Alive(bootstrapDB)
-		if _, err := bootstrapDB.Exec(fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci", dbName)); err != nil {
+		quotedDBName := "`" + strings.ReplaceAll(dbName, "`", "``") + "`"
+		if _, err := bootstrapDB.Exec(fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci", quotedDBName)); err != nil {
 			_ = bootstrapDB.Close()
 			log.Fatalf("create database %s: %v", dbName, err)
 		}
 		_ = bootstrapDB.Close()
 	}
 
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=true&charset=utf8mb4",
-		s.cfg.Database.User,
-		s.cfg.Database.Pass,
-		s.cfg.Database.Host,
-		s.cfg.Database.Port,
-		dbName,
-	)
-	db, err := sql.Open(s.cfg.Database.Driver, dsn)
+	db, err := sql.Open(s.cfg.Database.Driver, dbConfig.FormatDSN())
 	if err != nil {
 		log.Fatal(err)
 	}

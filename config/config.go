@@ -15,6 +15,7 @@ type DatabaseConfig struct {
 	Name                   string
 	User                   string
 	Pass                   string
+	SSLMode                string
 	CreateDatabase         bool
 	MigrateOnStartup       bool
 	MaxConnectionPool      int
@@ -67,17 +68,18 @@ func New() *Config {
 	loadDotEnv(".env")
 	cfg = &Config{
 		Database: DatabaseConfig{
-			Driver:                 "mysql",
-			Host:                   env("MYSQL_HOST", "127.0.0.1"),
-			Port:                   env("MYSQL_PORT", "3306"),
-			Name:                   env("MYSQL_DATABASE", "vdms_local"),
-			User:                   env("MYSQL_USER", "root"),
-			Pass:                   os.Getenv("MYSQL_PASSWORD"),
-			CreateDatabase:         envBool("MYSQL_CREATE_DATABASE", true),
-			MigrateOnStartup:       envBool("MIGRATE_ON_STARTUP", true),
-			MaxConnectionPool:      10,
-			MaxIdleConnections:     5,
-			ConnectionsMaxLifeTime: 5 * time.Minute,
+			Driver:                 envAny([]string{"DB_DRIVER", "MYSQL_DRIVER"}, "mysql"),
+			Host:                   envAny([]string{"DB_HOST", "MYSQL_HOST"}, "localhost"),
+			Port:                   envAny([]string{"DB_PORT", "MYSQL_PORT"}, "3306"),
+			Name:                   envAny([]string{"DB_NAME", "MYSQL_DATABASE"}, ""),
+			User:                   envAny([]string{"DB_USER", "MYSQL_USER"}, ""),
+			Pass:                   envAny([]string{"DB_PASS", "MYSQL_PASSWORD"}, ""),
+			CreateDatabase:         envBoolAny([]string{"DB_CREATE_DATABASE", "MYSQL_CREATE_DATABASE"}, false),
+			MigrateOnStartup:       envBoolAny([]string{"DB_MIGRATE_ON_STARTUP", "MIGRATE_ON_STARTUP"}, true),
+			SSLMode:                envAny([]string{"DB_SSL_MODE", "MYSQL_SSL_MODE"}, "disable"),
+			MaxConnectionPool:      envIntAny([]string{"DB_MAX_CONNECTION_POOL", "MYSQL_MAX_CONNECTION_POOL"}, 10),
+			MaxIdleConnections:     envIntAny([]string{"DB_MAX_IDLE_CONNECTIONS", "MYSQL_MAX_IDLE_CONNECTIONS"}, 5),
+			ConnectionsMaxLifeTime: envDurationAny([]string{"DB_CONNECTIONS_MAX_LIFE_TIME", "MYSQL_CONNECTIONS_MAX_LIFE_TIME"}, 5*time.Minute),
 		},
 		Api: ServerConfig{
 			Host:              env("HOST", ""),
@@ -110,6 +112,39 @@ func env(key, fallback string) string {
 	return fallback
 }
 
+func envAny(keys []string, fallback string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			return value
+		}
+	}
+	return fallback
+}
+
+func envIntAny(keys []string, fallback int) int {
+	value := envAny(keys, "")
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed < 0 {
+		return fallback
+	}
+	return parsed
+}
+
+func envDurationAny(keys []string, fallback time.Duration) time.Duration {
+	value := envAny(keys, "")
+	if value == "" {
+		return fallback
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil || parsed < 0 {
+		return fallback
+	}
+	return parsed
+}
+
 func envBool(key string, fallback bool) bool {
 	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
@@ -120,6 +155,19 @@ func envBool(key string, fallback bool) bool {
 		return fallback
 	}
 	return parsed
+}
+
+func envBoolAny(keys []string, fallback bool) bool {
+	for _, key := range keys {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			parsed, err := strconv.ParseBool(value)
+			if err == nil {
+				return parsed
+			}
+			return fallback
+		}
+	}
+	return fallback
 }
 
 func loadDotEnv(path string) {
