@@ -3,14 +3,11 @@ package database
 import (
 	"database/sql"
 	"fmt"
-	"log"
 )
 
-// Alive verifies the database connection is reachable.
-func Alive(db *sql.DB) {
-	if err := db.Ping(); err != nil {
-		log.Fatalf("connect to MySQL: %v", err)
-	}
+// Alive verifies that the database connection is reachable.
+func Alive(db *sql.DB) error {
+	return db.Ping()
 }
 
 // Migrate creates VDMS tables, ensures required columns exist, and seeds default industries.

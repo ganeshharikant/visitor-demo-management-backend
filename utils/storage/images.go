@@ -42,7 +42,7 @@ func New(ctx context.Context, cfg config.StorageConfig, uploadDir string) (*Imag
 		return nil, fmt.Errorf("unsupported STORAGE_DRIVER %q (use local or s3)", driver)
 	}
 	if strings.TrimSpace(cfg.Bucket) == "" || strings.TrimSpace(cfg.Region) == "" {
-		return nil, errors.New("AWS_S3_BUCKET and AWS_REGION are required when STORAGE_DRIVER=s3")
+		return nil, errors.New("AWS_BUCKET (or AWS_S3_BUCKET) and AWS_REGION are required when STORAGE_DRIVER=s3")
 	}
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(cfg.Region))
 	if err != nil {

@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -33,35 +35,30 @@ type Server struct {
 
 func NewServer() *Server {
 	return &Server{
-		cfg:    config.New(),
+		cfg:    config.GetConfigs(),
 		Router: chi.NewRouter(),
 	}
 }
 
-func (s *Server) newDatabase() {
+func (s *Server) newDatabase() (*sql.DB, error) {
 	if s.cfg.Database.Driver != "mysql" {
-		log.Fatalf("unsupported DB_DRIVER %q; this backend requires mysql", s.cfg.Database.Driver)
+		return nil, fmt.Errorf("unsupported DB_DRIVER %q; this backend requires mysql", s.cfg.Database.Driver)
 	}
 	if s.cfg.Database.Name == "" || s.cfg.Database.User == "" || s.cfg.Database.Pass == "" {
-		log.Fatal("database configuration is incomplete: set DB_NAME, DB_USER, and DB_PASS in the process environment or .env file")
+		return nil, errors.New("database configuration is incomplete: set DB_NAME, DB_USER, and DB_PASS in the process environment or .env file")
 	}
-	if err := os.MkdirAll(s.cfg.Api.UploadDir, 0755); err != nil {
-		log.Fatal(err)
-	}
-
 	dbName := strings.TrimSpace(s.cfg.Database.Name)
 	if dbName == "" {
-		log.Fatal("DB_NAME must not be empty")
+		return nil, errors.New("DB_NAME must not be empty")
 	}
-	dbConfig := mysqlDriver.Config{
-		User:      s.cfg.Database.User,
-		Passwd:    s.cfg.Database.Pass,
-		Net:       "tcp",
-		Addr:      net.JoinHostPort(s.cfg.Database.Host, s.cfg.Database.Port),
-		DBName:    dbName,
-		ParseTime: true,
-		Params:    map[string]string{"charset": "utf8mb4"},
-	}
+	dbConfig := mysqlDriver.NewConfig()
+	dbConfig.User = s.cfg.Database.User
+	dbConfig.Passwd = s.cfg.Database.Pass
+	dbConfig.Net = "tcp"
+	dbConfig.Addr = net.JoinHostPort(s.cfg.Database.Host, strconv.Itoa(int(s.cfg.Database.Port)))
+	dbConfig.DBName = dbName
+	dbConfig.ParseTime = true
+	dbConfig.Params = map[string]string{"charset": "utf8mb4"}
 	switch strings.ToLower(strings.TrimSpace(s.cfg.Database.SSLMode)) {
 	case "", "disable", "disabled", "false", "nossl", "no-ssl", "no_ssl":
 	case "require", "required", "true":
@@ -69,39 +66,46 @@ func (s *Server) newDatabase() {
 	case "preferred", "skip-verify":
 		dbConfig.TLSConfig = strings.ToLower(strings.TrimSpace(s.cfg.Database.SSLMode))
 	default:
-		log.Fatalf("unsupported DB_SSL_MODE %q (use nossl/disable, require, preferred, or skip-verify)", s.cfg.Database.SSLMode)
+		return nil, fmt.Errorf("unsupported DB_SSL_MODE %q (use nossl/disable, require, preferred, or skip-verify)", s.cfg.Database.SSLMode)
 	}
 	if s.cfg.Database.CreateDatabase {
 		bootstrapConfig := dbConfig
 		bootstrapConfig.DBName = ""
 		bootstrapDB, err := sql.Open(s.cfg.Database.Driver, bootstrapConfig.FormatDSN())
 		if err != nil {
-			log.Fatal(err)
+			return nil, fmt.Errorf("open MySQL bootstrap connection: %w", err)
 		}
-		database.Alive(bootstrapDB)
+		if err := database.Alive(bootstrapDB); err != nil {
+			_ = bootstrapDB.Close()
+			return nil, fmt.Errorf("connect to MySQL: %w", err)
+		}
 		quotedDBName := "`" + strings.ReplaceAll(dbName, "`", "``") + "`"
 		if _, err := bootstrapDB.Exec(fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci", quotedDBName)); err != nil {
 			_ = bootstrapDB.Close()
-			log.Fatalf("create database %s: %v", dbName, err)
+			return nil, fmt.Errorf("create database %s: %w", dbName, err)
 		}
 		_ = bootstrapDB.Close()
 	}
 
 	db, err := sql.Open(s.cfg.Database.Driver, dbConfig.FormatDSN())
 	if err != nil {
-		log.Fatal(err)
+		return nil, fmt.Errorf("open MySQL connection: %w", err)
 	}
 	db.SetMaxOpenConns(s.cfg.Database.MaxConnectionPool)
 	db.SetMaxIdleConns(s.cfg.Database.MaxIdleConnections)
 	db.SetConnMaxLifetime(s.cfg.Database.ConnectionsMaxLifeTime)
 
-	database.Alive(db)
+	if err := database.Alive(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("connect to MySQL: %w", err)
+	}
 	if s.cfg.Database.MigrateOnStartup {
 		if err := database.Migrate(db); err != nil {
-			log.Fatalf("initialize MySQL schema: %v", err)
+			_ = db.Close()
+			return nil, fmt.Errorf("initialize MySQL schema: %w", err)
 		}
 	}
-	s.DB = db
+	return db, nil
 }
 
 func NewCors(origin string) func(next http.Handler) http.Handler {
@@ -120,11 +124,19 @@ func (s *Server) setGlobalMiddleware() {
 	s.Router.Use(chiMiddleware.Recoverer)
 }
 
-func (s *Server) Init() {
-	s.newDatabase()
+func (s *Server) Init() error {
+	if err := os.MkdirAll(s.cfg.Api.UploadDir, 0755); err != nil {
+		return fmt.Errorf("create upload directory: %w", err)
+	}
+	db, err := s.newDatabase()
+	if err != nil {
+		return err
+	}
+	s.DB = db
 	images, err := storage.New(context.Background(), s.cfg.Storage, s.cfg.Api.UploadDir)
 	if err != nil {
-		log.Fatal(err)
+		_ = s.DB.Close()
+		return err
 	}
 	s.images = images
 	c.SetDBClient(s.DB)
@@ -132,37 +144,47 @@ func (s *Server) Init() {
 	s.setGlobalMiddleware()
 	api.InitApi(s.Router, s.cfg, s.DB, s.images)
 	s.Router.Handle("/uploads/*", http.StripPrefix("/uploads/", http.FileServer(http.Dir(s.cfg.Api.UploadDir))))
+	return nil
 }
 
-func (s *Server) Run() {
+func (s *Server) Run() error {
 	s.httpServer = &http.Server{
 		Addr:              s.cfg.Api.Host + ":" + s.cfg.Api.Port,
 		Handler:           s.Router,
 		ReadHeaderTimeout: s.cfg.Api.ReadHeaderTimeout,
 	}
 
-	go func() {
-		log.Printf("VDMS backend listening on %s", s.httpServer.Addr)
-		if err := s.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatal(err)
-		}
-	}()
-
-	_ = gracefulShutdown(context.Background(), s)
-}
-
-func gracefulShutdown(ctx context.Context, s *Server) error {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	defer signal.Stop(quit)
+
+	listenError := make(chan error, 1)
+	go func() { listenError <- s.httpServer.ListenAndServe() }()
+	log.Printf("VDMS backend listening on %s", s.httpServer.Addr)
+	return gracefulShutdown(context.Background(), s, listenError, quit)
+}
+
+func gracefulShutdown(ctx context.Context, s *Server, listenError <-chan error, quit <-chan os.Signal) error {
+	select {
+	case err := <-listenError:
+		_ = s.DB.Close()
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return fmt.Errorf("serve HTTP: %w", err)
+	case <-quit:
+	}
 
 	log.Println("Shutting down...")
 	ctx, shutdown := context.WithTimeout(ctx, s.cfg.Api.GracefulTimeout)
 	defer shutdown()
 
 	if err := s.httpServer.Shutdown(ctx); err != nil {
-		log.Println(err)
+		_ = s.DB.Close()
+		return fmt.Errorf("shut down HTTP server: %w", err)
 	}
-	_ = s.DB.Close()
+	if err := s.DB.Close(); err != nil {
+		return fmt.Errorf("close MySQL connection: %w", err)
+	}
 	return nil
 }

@@ -58,7 +58,7 @@ func SendBrochure(ctx context.Context, cfg *config.Config, to, name string) erro
 		return fmt.Errorf("email configuration is unavailable")
 	}
 	if strings.TrimSpace(cfg.Email.Region) == "" || strings.TrimSpace(cfg.Email.FromEmail) == "" {
-		return fmt.Errorf("SES is not configured; set AWS_REGION and SES_FROM_EMAIL")
+		return fmt.Errorf("SES is not configured; set AWS_REGION")
 	}
 	if cfg.Email.Brochure == "" || cfg.Email.Catalogue == "" {
 		return fmt.Errorf("brochure and catalogue paths are not configured")
@@ -70,7 +70,7 @@ func SendBrochure(ctx context.Context, cfg *config.Config, to, name string) erro
 	}
 	fromAddress, err := mail.ParseAddress(cfg.Email.FromEmail)
 	if err != nil {
-		return fmt.Errorf("SES_FROM_EMAIL must be a valid verified email address")
+		return fmt.Errorf("configured SES sender address is invalid")
 	}
 	fromName := strings.TrimSpace(cfg.Email.FromName)
 	if fromName == "" {
