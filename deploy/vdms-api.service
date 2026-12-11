@@ -1,0 +1,22 @@
+[Unit]
+Description=Visitor and Demo Management API
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=vdms
+Group=vdms
+WorkingDirectory=/opt/vdms
+EnvironmentFile=/etc/vdms/backend.env
+ExecStart=/opt/vdms/vdms
+StateDirectory=vdms
+StateDirectoryMode=0750
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
