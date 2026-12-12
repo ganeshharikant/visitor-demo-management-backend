@@ -16,6 +16,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/ses/types"
 	"visitor-demo-management-backend/config"
@@ -48,6 +49,9 @@ func SendThankYou(ctx context.Context, cfg *config.Config, to, name string) erro
 	if strings.TrimSpace(cfg.Email.Region) == "" || strings.TrimSpace(cfg.Email.FromEmail) == "" {
 		return fmt.Errorf("SES is not configured; set AWS_REGION")
 	}
+	if strings.TrimSpace(cfg.AWS.AccessKeyID) == "" || strings.TrimSpace(cfg.AWS.SecretAccessKeyID) == "" {
+		return fmt.Errorf("SES credentials are missing; set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY_ID")
+	}
 	toAddress, err := mail.ParseAddress(to)
 	if err != nil {
 		return fmt.Errorf("invalid recipient email address")
@@ -66,7 +70,15 @@ func SendThankYou(ctx context.Context, cfg *config.Config, to, name string) erro
 		return err
 	}
 
-	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(cfg.Email.Region))
+	awsCfg, err := awsconfig.LoadDefaultConfig(
+		ctx,
+		awsconfig.WithRegion(cfg.Email.Region),
+		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+			cfg.AWS.AccessKeyID,
+			cfg.AWS.SecretAccessKeyID,
+			"",
+		)),
+	)
 	if err != nil {
 		return fmt.Errorf("load AWS credentials: %w", err)
 	}
