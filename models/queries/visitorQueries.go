@@ -127,8 +127,9 @@ func GetVisitorEmail(id int) (email string, name string, err error) {
 	return email, name, err
 }
 
-func UpdateVisitorEmailStatus(visitorID int, status string) {
-	_, _ = c.DB.Exec(`UPDATE visitors SET email_status=? WHERE id=?`, status, visitorID)
+func UpdateVisitorEmailStatus(visitorID int, status string) error {
+	_, err := c.DB.Exec(`UPDATE visitors SET email_status=? WHERE id=?`, status, visitorID)
+	return err
 }
 
 func VisitorExists(id int) bool {

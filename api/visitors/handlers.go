@@ -3,6 +3,7 @@ package visitors
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"net/mail"
 	"regexp"
@@ -149,12 +150,16 @@ func CreateVisitor(cfg *config.Config, images *storage.Images) http.HandlerFunc 
 		}
 
 		status, sendErr := "failed", ""
-		if err := email.SendThankYou(r.Context(), cfg, emailAddr, name); err != nil {
+		if err := email.SendThankYou(r.Context(), cfg, v.ID, emailAddr, name); err != nil {
 			sendErr = err.Error()
+			log.Printf("visitor registration email failed: visitor_id=%d error=%v", v.ID, err)
 		} else {
 			status = "sent"
+			log.Printf("visitor registration email accepted by SES: visitor_id=%d", v.ID)
 		}
-		queries.UpdateVisitorEmailStatus(v.ID, status)
+		if err := queries.UpdateVisitorEmailStatus(v.ID, status); err != nil {
+			log.Printf("visitor email status update failed: visitor_id=%d status=%s error=%v", v.ID, status, err)
+		}
 		v.EmailStatus = status
 
 		c.JSON(w, http.StatusCreated, map[string]any{"visitor": v, "email_error": sendErr})
@@ -198,11 +203,16 @@ func ResendEmail(cfg *config.Config) http.HandlerFunc {
 		}
 
 		status, msg := "sent", ""
-		if err := email.SendThankYou(r.Context(), cfg, emailAddr, name); err != nil {
+		if err := email.SendThankYou(r.Context(), cfg, id, emailAddr, name); err != nil {
 			status = "failed"
 			msg = err.Error()
+			log.Printf("visitor resend email failed: visitor_id=%d error=%v", id, err)
+		} else {
+			log.Printf("visitor resend email accepted by SES: visitor_id=%d", id)
 		}
-		queries.UpdateVisitorEmailStatus(id, status)
+		if err := queries.UpdateVisitorEmailStatus(id, status); err != nil {
+			log.Printf("visitor email status update failed: visitor_id=%d status=%s error=%v", id, status, err)
+		}
 		c.JSON(w, http.StatusOK, map[string]any{"status": status, "error": msg})
 	}
 }

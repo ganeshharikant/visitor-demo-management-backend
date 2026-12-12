@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"log"
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
@@ -41,8 +42,7 @@ const registrationHTML = `<!doctype html>
 </html>`
 
 // SendThankYou sends the visitor registration thank-you email using Amazon SES.
-// The AWS SDK default credential chain supports local profiles and AWS IAM roles.
-func SendThankYou(ctx context.Context, cfg *config.Config, to, name string) error {
+func SendThankYou(ctx context.Context, cfg *config.Config, visitorID int, to, name string) error {
 	if cfg == nil {
 		return fmt.Errorf("email configuration is unavailable")
 	}
@@ -83,14 +83,17 @@ func SendThankYou(ctx context.Context, cfg *config.Config, to, name string) erro
 		return fmt.Errorf("load AWS credentials: %w", err)
 	}
 	client := ses.NewFromConfig(awsCfg)
-	_, err = client.SendRawEmail(ctx, &ses.SendRawEmailInput{
+	log.Printf("SES send starting: visitor_id=%d region=%s", visitorID, cfg.Email.Region)
+	result, err := client.SendRawEmail(ctx, &ses.SendRawEmailInput{
 		Source:       aws.String(fromAddress.Address),
 		Destinations: []string{toAddress.Address},
 		RawMessage:   &types.RawMessage{Data: message},
 	})
 	if err != nil {
+		log.Printf("SES send failed: visitor_id=%d region=%s error=%v", visitorID, cfg.Email.Region, err)
 		return fmt.Errorf("send thank-you email through SES: %w", err)
 	}
+	log.Printf("SES accepted email: visitor_id=%d region=%s message_id=%s", visitorID, cfg.Email.Region, aws.ToString(result.MessageId))
 	return nil
 }
 
