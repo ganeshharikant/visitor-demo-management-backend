@@ -12,6 +12,7 @@ func NewVisitorsRouter(cfg *config.Config, images *storage.Images) func(r chi.Ro
 		r.Get("/", ListVisitors(images))
 		r.Post("/", CreateVisitor(cfg, images))
 		r.Get("/{id}", GetVisitor(images))
+		r.Put("/{id}", UpdateVisitor(images))
 		r.Post("/{id}/send-email", ResendEmail(cfg))
 	}
 }

@@ -122,6 +122,19 @@ func GetVisitor(id int) (models.Visitor, error) {
 	return v, nil
 }
 
+func UpdateVisitor(v models.Visitor) error {
+	demoRequested := 0
+	if v.DemoRequested {
+		demoRequested = 1
+	}
+	_, err := c.DB.Exec(
+		`UPDATE visitors SET customer_name=?,company_name=?,email=?,phone=?,industry_type=?,industry_city=?,industry_state=?,priority=?,interest=?,visiting_card=?,demo_requested=? WHERE id=?`,
+		v.CustomerName, v.CompanyName, v.Email, v.Phone, v.IndustryType, v.IndustryCity, v.IndustryState,
+		v.Priority, v.Interest, v.VisitingCard, demoRequested, v.ID,
+	)
+	return err
+}
+
 func GetVisitorEmail(id int) (email string, name string, err error) {
 	err = c.DB.QueryRow(`SELECT email,customer_name FROM visitors WHERE id=?`, id).Scan(&email, &name)
 	return email, name, err
