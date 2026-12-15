@@ -6,6 +6,18 @@ CREATE DATABASE IF NOT EXISTS vdms_local
   COLLATE utf8mb4_0900_ai_ci;
 USE vdms_local;
 
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(160) NOT NULL,
+  password_hash VARCHAR(60) NOT NULL,
+  role ENUM('admin', 'presenter') NOT NULL DEFAULT 'presenter',
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_users_name (name),
+  INDEX idx_users_role_active (role, active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE IF NOT EXISTS industries (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   name VARCHAR(120) NOT NULL,

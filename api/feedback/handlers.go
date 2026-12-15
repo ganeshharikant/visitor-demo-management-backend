@@ -10,6 +10,7 @@ import (
 	"visitor-demo-management-backend/context"
 	"visitor-demo-management-backend/models"
 	feedbackService "visitor-demo-management-backend/services/feedback"
+	"visitor-demo-management-backend/utils/auth"
 )
 
 const maxFeedbackRequestSize = 7 << 20
@@ -46,6 +47,7 @@ func CreateFeedback(service *feedbackService.Service) http.HandlerFunc {
 			context.ErrorMessage(w, "invalid feedback data", http.StatusBadRequest)
 			return
 		}
+		in.PresenterName = auth.CurrentUser(r).Name
 
 		image, header, err := r.FormFile("file")
 		if err != nil {

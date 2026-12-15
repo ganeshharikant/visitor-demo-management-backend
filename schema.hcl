@@ -4,6 +4,51 @@ schema "vdms_local" {
   comment = "Visitor and Demo Management System"
 }
 
+table "users" {
+  schema = schema.vdms_local
+
+  column "id" {
+    null           = false
+    type           = bigint
+    unsigned       = true
+    auto_increment = true
+  }
+  column "name" {
+    null = false
+    type = varchar(160)
+  }
+  column "password_hash" {
+    null = false
+    type = varchar(60)
+  }
+  column "role" {
+    null    = false
+    type    = enum("admin", "presenter")
+    default = "presenter"
+  }
+  column "active" {
+    null    = false
+    type    = bool
+    default = true
+  }
+  column "created_at" {
+    null    = false
+    type    = datetime
+    default = sql("CURRENT_TIMESTAMP")
+  }
+
+  primary_key {
+    columns = [column.id]
+  }
+  index "uq_users_name" {
+    columns = [column.name]
+    unique  = true
+  }
+  index "idx_users_role_active" {
+    columns = [column.role, column.active]
+  }
+}
+
 table "industries" {
   schema = schema.vdms_local
 
